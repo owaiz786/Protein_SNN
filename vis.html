@@ -1,0 +1,1941 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Protein-SNN · Secondary Structure Predictor</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap');
+
+  :root {
+    --bg: #060912;
+    --bg2: #0b1220;
+    --bg3: #111a2e;
+    --card: #141d33;
+    --card2: #1a2541;
+    --border: rgba(139, 180, 255, 0.08);
+    --border2: rgba(139, 180, 255, 0.16);
+    --text: #e6ecff;
+    --text2: #8d9bc4;
+    --text3: #586388;
+    --helix: #2ee6a8;       /* α-helix - green */
+    --helix2: rgba(46, 230, 168, 0.14);
+    --strand: #5b8cff;     /* β-strand - blue */
+    --strand2: rgba(91, 140, 255, 0.14);
+    --coil: #ff9d4d;       /* coil - orange */
+    --coil2: rgba(255, 157, 77, 0.14);
+    --purple: #b794f6;
+    --purple2: rgba(183, 148, 246, 0.14);
+    --red: #ff6b8a;
+    --glow-helix: 0 0 24px rgba(46, 230, 168, 0.3);
+    --glow-strand: 0 0 24px rgba(91, 140, 255, 0.3);
+    --glow-coil: 0 0 24px rgba(255, 157, 77, 0.3);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', 'Space Grotesk', system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── ANIMATED BACKGROUND HELIX ── */
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: 
+      radial-gradient(ellipse at 20% 0%, rgba(46, 230, 168, 0.08) 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 100%, rgba(91, 140, 255, 0.08) 0%, transparent 50%);
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  /* ── HEADER ── */
+  header {
+    padding: 48px 48px 40px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 24px;
+    position: relative;
+    overflow: hidden;
+  }
+  
+  /* Animated double helix in header */
+  .helix-bg {
+    position: absolute;
+    right: -40px; top: -40px;
+    width: 400px; height: 240px;
+    opacity: 0.15;
+    pointer-events: none;
+  }
+  
+  .header-left { position: relative; z-index: 2; }
+  .header-left h1 {
+    font-size: 36px;
+    font-weight: 700;
+    letter-spacing: -0.8px;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .header-left h1 .dna-icon {
+    width: 40px; height: 40px;
+    background: linear-gradient(135deg, var(--helix), var(--strand));
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+  }
+  .header-left h1 .accent { 
+    background: linear-gradient(135deg, var(--helix), var(--strand));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .header-left p {
+    color: var(--text2);
+    font-size: 15px;
+    margin-top: 10px;
+    max-width: 560px;
+    line-height: 1.7;
+  }
+  .header-badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+  .badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 5px 14px;
+    border-radius: 99px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .badge-helix  { background: var(--helix2);  color: var(--helix);  border: 1px solid rgba(46,230,168,0.3); }
+  .badge-strand { background: var(--strand2); color: var(--strand); border: 1px solid rgba(91,140,255,0.3); }
+  .badge-coil   { background: var(--coil2);   color: var(--coil);   border: 1px solid rgba(255,157,77,0.3); }
+  .badge-purple { background: var(--purple2); color: var(--purple); border: 1px solid rgba(183,148,246,0.3); }
+
+  .stats-row {
+    display: flex;
+    gap: 32px;
+    flex-wrap: wrap;
+    position: relative;
+    z-index: 2;
+  }
+  .stat { text-align: right; }
+  .stat .num { 
+    font-size: 30px; 
+    font-weight: 700; 
+    background: linear-gradient(135deg, var(--helix), var(--strand));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .stat .lbl { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 500; }
+
+  /* ── NAV ── */
+  nav {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(6, 9, 18, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 48px;
+    display: flex;
+    gap: 0;
+    overflow-x: auto;
+  }
+  nav a {
+    color: var(--text3);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 16px 20px;
+    white-space: nowrap;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+  }
+  nav a:hover { color: var(--text); }
+  nav a.active { 
+    color: var(--helix); 
+    border-bottom-color: var(--helix);
+  }
+
+  /* ── SECTIONS ── */
+  section { padding: 60px 48px; border-bottom: 1px solid var(--border); position: relative; scroll-margin-top: 64px; }
+  .section-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    color: var(--text3);
+    margin-bottom: 10px;
+  }
+  .section-heading {
+    font-size: 30px;
+    font-weight: 700;
+    color: #fff;
+    margin-bottom: 10px;
+    letter-spacing: -0.5px;
+  }
+  .section-sub {
+    color: var(--text2);
+    font-size: 15px;
+    max-width: 720px;
+    margin-bottom: 40px;
+    line-height: 1.7;
+  }
+
+  /* ── CARDS ── */
+  .card {
+    background: linear-gradient(180deg, var(--card) 0%, var(--bg3) 100%);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    position: relative;
+    overflow: hidden;
+  }
+  .card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(139,180,255,0.3), transparent);
+  }
+  .card-sm {
+    background: var(--card2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+  }
+  .card-label { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px; font-weight: 600; }
+  .card-val { font-size: 26px; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+  .card-sub { font-size: 12px; color: var(--text3); margin-top: 4px; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3,1fr); gap: 16px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; }
+  @media(max-width:760px) {
+    .grid2 { grid-template-columns: 1fr; }
+    .grid3,.grid4 { grid-template-columns: 1fr 1fr; }
+    section { padding: 40px 20px; }
+    header { padding: 32px 20px; }
+    nav { padding: 0 20px; }
+  }
+  @media(max-width:480px) { .grid3,.grid4 { grid-template-columns: 1fr; } }
+
+  /* ── PIPELINE ── */
+  .pipeline {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    flex-wrap: wrap;
+    overflow-x: auto;
+    padding-bottom: 8px;
+  }
+  .pipe-node {
+    flex: 0 0 auto;
+    background: var(--card);
+    border: 1px solid var(--border2);
+    border-radius: 14px;
+    padding: 20px 24px;
+    min-width: 140px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.25s;
+    position: relative;
+  }
+  .pipe-node:hover { 
+    border-color: var(--helix); 
+    box-shadow: var(--glow-helix); 
+    transform: translateY(-3px); 
+  }
+  .pipe-node .icon { 
+    font-size: 26px; 
+    margin-bottom: 10px; 
+    display: block;
+  }
+  .pipe-node .title { font-size: 14px; font-weight: 600; color: #fff; }
+  .pipe-node .sub { font-size: 11px; color: var(--text3); margin-top: 4px; }
+  .pipe-arrow {
+    flex: 0 0 auto;
+    color: var(--text3);
+    font-size: 22px;
+    padding: 0 10px;
+  }
+  .pipe-node.active-node { 
+    border-color: var(--helix); 
+    box-shadow: var(--glow-helix); 
+  }
+
+  /* ── AA SLIDER (amino acid chain) ── */
+  .aa-chain {
+    display: flex;
+    gap: 4px;
+    padding: 16px 0;
+    overflow: hidden;
+    position: relative;
+  }
+  .aa-bead {
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+    color: #fff;
+    transition: all 0.3s;
+    flex-shrink: 0;
+  }
+  .aa-bead.active {
+    transform: scale(1.4);
+    box-shadow: 0 0 20px currentColor;
+  }
+
+  /* ── SPIKE CANVAS ── */
+  #spike-canvas, #spike-raster {
+    width: 100%;
+    display: block;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg2);
+  }
+
+  /* ── RANGE SLIDERS ── */
+  .slider-row { display: flex; align-items: center; gap: 14px; margin: 14px 0; }
+  .slider-row label { font-size: 13px; color: var(--text2); min-width: 120px; font-weight: 500; }
+  .slider-row input[type=range] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--card2);
+    outline: none;
+    cursor: pointer;
+  }
+  .slider-row input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--helix), var(--strand));
+    cursor: pointer;
+    box-shadow: 0 0 12px rgba(46,230,168,0.6);
+  }
+  .slider-row .val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--helix);
+    min-width: 48px;
+    text-align: right;
+    font-weight: 600;
+  }
+
+  /* ── BUTTONS ── */
+  .btn {
+    background: transparent;
+    border: 1px solid var(--border2);
+    color: var(--text);
+    padding: 10px 22px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-family: inherit;
+  }
+  .btn:hover { border-color: var(--helix); color: var(--helix); }
+  .btn:disabled { opacity: 0.3; cursor: default; }
+  .btn:disabled:hover { border-color: var(--border2); color: var(--text); }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--helix), var(--strand));
+    border: none;
+    color: #000;
+    font-weight: 700;
+  }
+  .btn-primary:hover { 
+    background: linear-gradient(135deg, #29d19a, #4d7ae6); 
+    color: #000;
+    box-shadow: 0 4px 20px rgba(46,230,168,0.4);
+  }
+  .btn-primary:disabled:hover { box-shadow: none; }
+  .btn-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 18px; }
+
+  /* ── FOCUS VISIBILITY ── */
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  .pipe-node:focus-visible {
+    outline: 2px solid var(--helix);
+    outline-offset: 2px;
+  }
+
+  /* ── CHART WRAP ── */
+  .chart-wrap { background: var(--bg2); border-radius: 12px; border: 1px solid var(--border); padding: 24px; }
+
+  /* ── CONFUSION MATRIX (3x3) ── */
+  .cm { border-collapse: collapse; width: 100%; font-size: 14px; }
+  .cm th { padding: 12px 16px; color: var(--text3); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+  .cm td { padding: 16px 20px; text-align: center; border: 1px solid var(--border); font-weight: 700; font-size: 18px; font-family: 'JetBrains Mono', monospace; }
+  .cm .row-lbl { font-size: 13px; color: var(--text2); font-weight: 500; text-align: left; padding-left: 24px; }
+  .cm-diag { background: rgba(46,230,168,0.12); color: var(--helix); }
+  .cm-off  { background: rgba(255,107,138,0.08); color: var(--text3); }
+  .cm-col-helix  { background: rgba(46,230,168,0.04); }
+  .cm-col-strand { background: rgba(91,140,255,0.04); }
+  .cm-col-coil   { background: rgba(255,157,77,0.04); }
+
+  /* ── CODE ── */
+  code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 3px 8px;
+    color: var(--helix);
+  }
+  pre {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 20px;
+    color: var(--text2);
+    overflow-x: auto;
+    line-height: 1.8;
+  }
+  pre .kw { color: var(--purple); }
+  pre .fn { color: var(--strand); }
+  pre .cm { color: var(--text3); font-style: italic; }
+  pre .num { color: var(--coil); }
+  pre .str { color: var(--helix); }
+
+  /* ── PROGRESS BARS ── */
+  .progress { height: 8px; background: var(--card2); border-radius: 4px; overflow: hidden; margin-top: 8px; }
+  .progress-bar { height: 100%; border-radius: 4px; transition: width 0.4s ease; }
+  .bar-helix  { background: linear-gradient(90deg, var(--helix), #4df0ba); }
+  .bar-strand { background: linear-gradient(90deg, var(--strand), #7ba4ff); }
+  .bar-coil   { background: linear-gradient(90deg, var(--coil), #ffb474); }
+
+  /* ── PREDICTION RESULT ── */
+  .pred-result {
+    font-size: 32px;
+    font-weight: 700;
+    margin: 10px 0 6px;
+    transition: color 0.4s;
+    font-family: 'Space Grotesk', sans-serif;
+  }
+  .pred-helix  { color: var(--helix); text-shadow: 0 0 20px rgba(46,230,168,0.4); }
+  .pred-strand { color: var(--strand); text-shadow: 0 0 20px rgba(91,140,255,0.4); }
+  .pred-coil   { color: var(--coil); text-shadow: 0 0 20px rgba(255,157,77,0.4); }
+
+  /* ── FOOTER ── */
+  footer {
+    padding: 32px 48px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+    color: var(--text3);
+    font-size: 12px;
+  }
+
+  /* ── SLIDING WINDOW VIS ── */
+  .window-vis {
+    position: relative;
+    background: var(--bg2);
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    padding: 24px;
+    overflow: hidden;
+  }
+  .window-frame {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 52px;
+    width: calc(36px * 15 + 4px * 14 + 12px);
+    border: 2px solid var(--helix);
+    border-radius: 10px;
+    box-shadow: 0 0 24px rgba(46,230,168,0.3), inset 0 0 24px rgba(46,230,168,0.1);
+    pointer-events: none;
+    transition: left 0.3s ease;
+    z-index: 5;
+  }
+  .window-frame::before {
+    content: 'Sliding Window (15 residues → 15 timesteps)';
+    position: absolute;
+    top: -22px; left: 8px;
+    font-size: 10px;
+    color: var(--helix);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    font-family: 'JetBrains Mono', monospace;
+    white-space: nowrap;
+  }
+
+  /* ── HYDROPHOBICITY SCALE ── */
+  .hydro-scale {
+    display: flex;
+    align-items: stretch;
+    height: 24px;
+    border-radius: 6px;
+    overflow: hidden;
+    margin: 16px 0;
+  }
+  .hydro-bar {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    color: rgba(255,255,255,0.7);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ── ANIMATIONS ── */
+  @keyframes pulse-helix { 0%,100%{box-shadow:0 0 0 0 rgba(46,230,168,0.5)} 50%{box-shadow:0 0 0 10px rgba(46,230,168,0)} }
+  @keyframes pulse-strand { 0%,100%{box-shadow:0 0 0 0 rgba(91,140,255,0.5)} 50%{box-shadow:0 0 0 10px rgba(91,140,255,0)} }
+  @keyframes pulse-coil { 0%,100%{box-shadow:0 0 0 0 rgba(255,157,77,0.5)} 50%{box-shadow:0 0 0 10px rgba(255,157,77,0)} }
+  @keyframes rotate-helix { from{transform:rotate(0)} to{transform:rotate(360deg)} }
+  
+  .glow-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--helix);
+    animation: pulse-helix 2s ease infinite;
+    display: inline-block;
+    margin-right: 10px;
+    vertical-align: middle;
+  }
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--card2); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text3); }
+
+  /* ── HIGHLIGHT ── */
+  .hl { color: var(--helix); font-weight: 600; }
+  .hl-strand { color: var(--strand); font-weight: 600; }
+  .hl-coil { color: var(--coil); font-weight: 600; }
+  .hl-purple { color: var(--purple); font-weight: 600; }
+
+  /* ── Q3 PROB BARS ── */
+  .q3-bars { margin: 12px 0; }
+  .q3-row { margin: 10px 0; }
+  .q3-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 500;
+    margin-bottom: 4px;
+  }
+  .q3-label .name { font-weight: 600; }
+  .q3-label .val { font-family: 'JetBrains Mono', monospace; font-weight: 600; }
+
+  /* ── PROTEIN 3D VIS ── */
+  .protein-vis {
+    position: relative;
+    height: 180px;
+    background: linear-gradient(180deg, var(--bg2), var(--bg));
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .helix-coil {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* ── TOOLTIP ── */
+  .tooltip {
+    position: absolute;
+    background: var(--card);
+    border: 1px solid var(--border2);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: var(--text2);
+    pointer-events: none;
+    display: none;
+    z-index: 200;
+    max-width: 220px;
+    line-height: 1.5;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  }
+
+  /* ── REDUCED MOTION ── */
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+
+</style>
+</head>
+<body>
+
+<!-- ══════════ HEADER ══════════ -->
+<header>
+  <svg class="helix-bg" viewBox="0 0 400 240" preserveAspectRatio="none" aria-hidden="true">
+    <g id="helix-paths">
+      <!-- double helix drawn by JS -->
+    </g>
+  </svg>
+  
+  <div class="header-left">
+    <h1>
+      <span class="dna-icon" aria-hidden="true">🧬</span>
+      <span class="accent">Protein-SNN</span>
+    </h1>
+    <p>Predicting protein secondary structure (Q3: Coil · Helix · Strand) using biologically-inspired Spiking Neural Networks. A sliding window of 15 amino acids flows through LIF neurons — each residue becomes a timestep.</p>
+    <div class="header-badges">
+      <span class="badge badge-helix">α-Helix</span>
+      <span class="badge badge-strand">β-Strand</span>
+      <span class="badge badge-coil">Coil</span>
+      <span class="badge badge-purple">Norse · PyTorch</span>
+    </div>
+  </div>
+  <div class="stats-row">
+    <div class="stat"><div class="num">63.7%</div><div class="lbl">Q3 Test Acc</div></div>
+    <div class="stat"><div class="num">9,078</div><div class="lbl">PISCES Proteins</div></div>
+    <div class="stat"><div class="num">15</div><div class="lbl">Time Steps</div></div>
+    <div class="stat"><div class="num">23</div><div class="lbl">Input Features</div></div>
+  </div>
+</header>
+
+<!-- ══════════ NAV ══════════ -->
+<nav id="main-nav" aria-label="Page sections">
+  <a href="#pipeline"  class="active">1 · Pipeline</a>
+  <a href="#encoding" >2 · Encoding</a>
+  <a href="#network"  >3 · LIF Network</a>
+  <a href="#training" >4 · Training</a>
+  <a href="#gradients" >5 · Surrogate Gradients</a>
+  <a href="#q3"       >6 · Q3 Classification</a>
+  <a href="#predict"  >7 · Sliding Window</a>
+</nav>
+
+<!-- ══════════ SECTION 1: PIPELINE ══════════ -->
+<section id="pipeline">
+  <div class="section-title">Section 01</div>
+  <div class="section-heading">End-to-End Bioinformatics Pipeline</div>
+  <div class="section-sub">A protein chain is sliced into 15-residue windows. Each window becomes 15 timesteps of 23-dimensional input (one-hot amino acid + hydrophobicity). The LIF network outputs Q3 probabilities for the center residue.</div>
+
+  <div class="pipeline" id="pipeline-flow" role="list">
+    <div class="pipe-node active-node" role="listitem" tabindex="0" data-info="Full protein sequences from the PISCES-culled dataset (~9K chains). Filtered for <25% sequence identity, resolution <2.5Å, R-factor <0.25 to prevent memorization." onclick="highlightPipe(this, 'data')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();highlightPipe(this,'data');}">
+      <div class="icon" aria-hidden="true">🧪</div>
+      <div class="title">PISCES Dataset</div>
+      <div class="sub">9,078 chains</div>
+    </div>
+    <div class="pipe-arrow" aria-hidden="true">→</div>
+    <div class="pipe-node" role="listitem" tabindex="0" data-info="Sliding window of 15 residues centered on target residue. Edge residues are padded with '-' symbol. This window becomes the temporal axis: each residue = one timestep." onclick="highlightPipe(this, 'window')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();highlightPipe(this,'window');}">
+      <div class="icon" aria-hidden="true">✂️</div>
+      <div class="title">Sliding Window</div>
+      <div class="sub">15 residues</div>
+    </div>
+    <div class="pipe-arrow" aria-hidden="true">→</div>
+    <div class="pipe-node" role="listitem" tabindex="0" data-info="Per residue: 22-dim one-hot amino acid vector + 1-dim Kyte-Doolittle hydrophobicity (scaled to [0,1]). Total: 23 features per timestep." onclick="highlightPipe(this, 'encode')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();highlightPipe(this,'encode');}">
+      <div class="icon" aria-hidden="true">⚡</div>
+      <div class="title">Bio-Features</div>
+      <div class="sub">23 per step</div>
+    </div>
+    <div class="pipe-arrow" aria-hidden="true">→</div>
+    <div class="pipe-node" role="listitem" tabindex="0" data-info="LIFRecurrent layer 1 (Norse). Input: [15 timesteps, batch, 23 features]. 128 neurons integrate currents, fire if Vm > threshold, reset. Surrogate gradients enable BPTT." onclick="highlightPipe(this, 'lif1')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();highlightPipe(this,'lif1');}">
+      <div class="icon" aria-hidden="true">🧠</div>
+      <div class="title">LIF Layer 1</div>
+      <div class="sub">128 neurons</div>
+    </div>
+    <div class="pipe-arrow" aria-hidden="true">→</div>
+    <div class="pipe-node" role="listitem" tabindex="0" data-info="LIFRecurrent layer 2. 64 neurons extract higher-order temporal patterns of spike trains from layer 1. Membrane time constants: τ_mem=20ms, τ_syn=5ms." onclick="highlightPipe(this, 'lif2')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();highlightPipe(this,'lif2');}">
+      <div class="icon" aria-hidden="true">🧠</div>
+      <div class="title">LIF Layer 2</div>
+      <div class="sub">64 neurons</div>
+    </div>
+    <div class="pipe-arrow" aria-hidden="true">→</div>
+    <div class="pipe-node" role="listitem" tabindex="0" data-info="Output readout: sum of spikes over 15 timesteps from layer 2 → Linear(64→3) → Softmax → P(Coil), P(Helix), P(Strand) for center residue." onclick="highlightPipe(this, 'output')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();highlightPipe(this,'output');}">
+      <div class="icon" aria-hidden="true">🎯</div>
+      <div class="title">Q3 Readout</div>
+      <div class="sub">Coil · Helix · Strand</div>
+    </div>
+  </div>
+
+  <div class="card" id="pipe-info-box" style="margin-top:24px; border-color: rgba(46,230,168,0.3); background: rgba(46,230,168,0.04);" aria-live="polite">
+    <div style="font-size:14px; color:var(--text2); line-height:1.7" id="pipe-info-text">
+      <span class="glow-dot" aria-hidden="true"></span>
+      <span style="color:#fff; font-weight:500;">Click any stage above to learn what happens there.</span>
+    </div>
+  </div>
+
+  <div class="grid4" style="margin-top:28px">
+    <div class="card-sm">
+      <div class="card-label">Input features</div>
+      <div class="card-val" style="color:var(--strand)">23</div>
+      <div class="card-sub">22 AA + hydrophobicity</div>
+    </div>
+    <div class="card-sm">
+      <div class="card-label">Architecture</div>
+      <div class="card-val" style="color:var(--purple)">23→128→64→3</div>
+      <div class="card-sub">2 LIF layers</div>
+    </div>
+    <div class="card-sm">
+      <div class="card-label">Time axis</div>
+      <div class="card-val" style="color:var(--helix)">15</div>
+      <div class="card-sub">residue window</div>
+    </div>
+    <div class="card-sm">
+      <div class="card-label">Output classes</div>
+      <div class="card-val" style="color:var(--coil)">3</div>
+      <div class="card-sub">C · H · E (Q3)</div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════ SECTION 2: ENCODING ══════════ -->
+<section id="encoding">
+  <div class="section-title">Section 02</div>
+  <div class="section-heading">Window-as-Time Encoding — From Sequence to Spikes</div>
+  <div class="section-sub">Unlike traditional rate-coding SNNs, our protein sequence window <em>is</em> the time axis. Each of the 15 residues is one timestep; its 23-dim feature vector drives the LIF input currents directly. No artificial spike rates needed.</div>
+
+  <div class="grid2" style="gap:24px; align-items:start">
+    <div>
+      <div class="card" style="margin-bottom:18px">
+        <div style="font-weight:600; color:#fff; margin-bottom:4px; font-size:15px">Amino Acid Chain → Timesteps</div>
+        <div style="font-size:12px; color:var(--text3); margin-bottom:12px">Drag slider to move the sliding window across the protein</div>
+        
+        <div class="window-vis" style="padding:30px 20px 20px">
+          <div id="aa-chain-full" class="aa-chain"></div>
+          <div id="window-frame" class="window-frame" style="left:20px"></div>
+        </div>
+        
+        <div class="slider-row" style="margin-top:16px">
+          <label for="window-slider">Window position</label>
+          <input type="range" min="0" max="100" value="30" id="window-slider" aria-label="Sliding window position along protein sequence" oninput="moveWindow(this.value)">
+          <div class="val" id="window-pos">0</div>
+        </div>
+        
+        <div style="margin-top:14px; padding:12px; background:var(--bg); border-radius:8px; border:1px solid var(--border)">
+          <div style="font-size:11px; color:var(--text3); margin-bottom:6px; text-transform:uppercase; letter-spacing:0.06em; font-weight:600">Active window — 15 residues → 15 timesteps</div>
+          <div id="window-content" class="aa-chain" style="padding:4px 0"></div>
+        </div>
+      </div>
+
+      <pre><span class="cm"># Window-as-time encoding (encoding.py)</span>
+<span class="kw">def</span> <span class="fn">window_to_tensor</span>(seq, center, window_size=<span class="num">15</span>):
+    half = window_size // <span class="num">2</span>
+    vectors = []
+    <span class="kw">for</span> pos <span class="kw">in</span> range(center-half, center+half+<span class="num">1</span>):
+        <span class="kw">if</span> <span class="num">0</span> &lt;= pos &lt; len(seq):
+            vectors.append(residue_to_vector(seq[pos]))
+        <span class="kw">else</span>:
+            vectors.append(pad_vector)
+    <span class="cm"># Shape: (15, 23) = 15 timesteps × 23 features</span>
+    <span class="kw">return</span> torch.stack(vectors)</pre>
+    </div>
+
+    <div>
+      <div class="card" style="margin-bottom:18px">
+        <div style="font-weight:600; color:#fff; margin-bottom:12px; font-size:15px">Per-Residue Feature Vector (23 dims)</div>
+        
+        <div style="font-size:12px; color:var(--text3); margin-bottom:10px; font-weight:500">One-hot amino acid encoding (22 dims)</div>
+        <div style="display:grid; grid-template-columns:repeat(11, 1fr); gap:3px; margin-bottom:16px">
+          <div id="onehot-grid" style="grid-column:1/-1; display:grid; grid-template-columns:repeat(22, 1fr); gap:2px"></div>
+        </div>
+        
+        <div style="font-size:12px; color:var(--text3); margin-bottom:10px; font-weight:500">Kyte-Doolittle hydrophobicity (1 dim, scaled [0,1])</div>
+        <div class="hydro-scale" id="hydro-bar"></div>
+        <div style="display:flex; justify-content:space-between; font-size:10px; color:var(--text3); font-family:'JetBrains Mono',monospace">
+          <span>Hydrophilic (-4.5)</span>
+          <span>Hydrophobic (+4.5)</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:600; color:#fff; margin-bottom:12px; font-size:15px">Why window-as-time works</div>
+        <div style="font-size:13px; color:var(--text2); line-height:1.7">
+          <span class="hl">✓ Natural temporal structure</span> — the sequential context of a protein <em>is</em> temporal data, no artificial rate-coding needed.<br><br>
+          <span class="hl-strand">✓ Local context capture</span> — Helices and strands have distinct local patterns over 5-15 residues that LIF neurons can integrate.<br><br>
+          <span class="hl-coil">✓ Computationally efficient</span> — Only 15 timesteps per residue vs. 120+ in rate-coded SNNs. 8× faster training.
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════ SECTION 3: NETWORK ══════════ -->
+<section id="network">
+  <div class="section-title">Section 03</div>
+  <div class="section-heading">LIF Neuron Dynamics & Network Architecture</div>
+  <div class="section-sub">Leaky Integrate-and-Fire neurons accumulate input currents over 15 timesteps. When the membrane potential crosses threshold, they fire a spike and reset — mimicking real cortical neurons.</div>
+
+  <div class="grid2" style="gap:24px; align-items:start; margin-bottom:28px">
+    <div class="card">
+      <div style="font-weight:600; color:#fff; margin-bottom:4px; font-size:15px">LIF Neuron Membrane Potential</div>
+      <div style="font-size:12px; color:var(--text3); margin-bottom:14px">Click "Inject current" to add input spikes and watch the membrane charge up and fire</div>
+      <svg id="lif-svg" width="100%" viewBox="0 0 380 180" style="display:block" role="img" aria-label="Membrane potential chart with firing threshold line">
+        <defs>
+          <marker id="arrw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="#586388" stroke-width="1.5"/>
+          </marker>
+        </defs>
+        <line x1="36" y1="10" x2="36" y2="150" stroke="#586388" stroke-width="0.5" marker-end="url(#arrw)"/>
+        <line x1="32" y1="140" x2="375" y2="140" stroke="#586388" stroke-width="0.5" marker-end="url(#arrw)"/>
+        <text x="14" y="80" font-size="10" fill="#586388" transform="rotate(-90,14,80)" text-anchor="middle" font-family="Inter,sans-serif">Vₘ (mV)</text>
+        <text x="210" y="168" font-size="10" fill="#586388" text-anchor="middle" font-family="Inter,sans-serif">Timesteps →</text>
+        <line x1="36" y1="90" x2="374" y2="90" stroke="#ff9d4d" stroke-width="0.5" stroke-dasharray="5 4"/>
+        <text x="340" y="84" font-size="10" fill="#ff9d4d" font-family="Inter,sans-serif">V_th = 0.5</text>
+        <path id="vm-path" fill="none" stroke="url(#vm-grad)" stroke-width="2.5"/>
+        <defs>
+          <linearGradient id="vm-grad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#2ee6a8"/>
+            <stop offset="100%" stop-color="#5b8cff"/>
+          </linearGradient>
+        </defs>
+        <g id="spike-marks"></g>
+      </svg>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="injectCurrent()">⚡ Inject current</button>
+        <button class="btn" onclick="resetLIF()">↺ Reset</button>
+        <span style="font-size:12px; color:var(--text3)">Vₘ: <span id="vm-val" style="color:var(--helix); font-family:'JetBrains Mono',monospace; font-weight:600">0.00</span></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:600; color:#fff; margin-bottom:12px; font-size:15px">Spike Raster Plot (Layer 1)</div>
+      <canvas id="spike-raster" height="160" role="img" aria-label="Spike raster plot showing which of 30 neurons fired across 15 timesteps"></canvas>
+      <div style="margin-top:12px; display:flex; gap:16px; flex-wrap:wrap; font-size:11px; color:var(--text3)">
+        <span>Each vertical line = 1 spike from 1 neuron across 15 timesteps</span>
+      </div>
+      <div class="btn-row" style="margin-top:16px">
+        <button class="btn btn-primary" onclick="regenerateRaster()">🔄 New pattern</button>
+        <span style="font-size:12px; color:var(--text3)">Total spikes: <span id="spike-count" style="color:var(--helix); font-weight:600">0</span></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:600; color:#fff; margin-bottom:16px; font-size:15px">Network Architecture · 23 → 128 → 64 → 3</div>
+    <svg id="net-svg" width="100%" viewBox="0 0 900 260" style="display:block" role="img" aria-label="Diagram of the 23 to 128 to 64 to 3 spiking network layers">
+      <defs>
+        <marker id="na" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M2 1L8 5L2 9" fill="none" stroke="rgba(139,180,255,0.2)" stroke-width="1.5"/>
+        </marker>
+        <linearGradient id="syn-grad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="rgba(139,180,255,0.3)"/>
+          <stop offset="100%" stop-color="rgba(139,180,255,0.05)"/>
+        </linearGradient>
+      </defs>
+      <!-- Layer backgrounds -->
+      <rect x="40" y="10" width="60" height="240" rx="10" fill="rgba(91,140,255,0.06)" stroke="rgba(91,140,255,0.2)"/>
+      <rect x="230" y="10" width="80" height="240" rx="10" fill="rgba(46,230,168,0.06)" stroke="rgba(46,230,168,0.2)"/>
+      <rect x="440" y="10" width="80" height="240" rx="10" fill="rgba(183,148,246,0.06)" stroke="rgba(183,148,246,0.2)"/>
+      <rect x="670" y="10" width="60" height="240" rx="10" fill="rgba(255,157,77,0.06)" stroke="rgba(255,157,77,0.2)"/>
+      
+      <g id="net-syns"></g>
+      <g id="net-neurons"></g>
+      
+      <!-- Labels -->
+      <text x="70" y="265" font-size="11" fill="#5b8cff" text-anchor="middle" font-weight="600">Input</text>
+      <text x="70" y="278" font-size="10" fill="#586388" text-anchor="middle">23 feats</text>
+      
+      <text x="270" y="265" font-size="11" fill="#2ee6a8" text-anchor="middle" font-weight="600">LIF-1</text>
+      <text x="270" y="278" font-size="10" fill="#586388" text-anchor="middle">128 neurons</text>
+      
+      <text x="480" y="265" font-size="11" fill="#b794f6" text-anchor="middle" font-weight="600">LIF-2</text>
+      <text x="480" y="278" font-size="10" fill="#586388" text-anchor="middle">64 neurons</text>
+      
+      <text x="700" y="265" font-size="11" fill="#ff9d4d" text-anchor="middle" font-weight="600">Output</text>
+      <text x="700" y="278" font-size="10" fill="#586388" text-anchor="middle">3 classes</text>
+    </svg>
+    <div style="padding:16px 20px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; border-top:1px solid var(--border); margin-top:16px">
+      <button class="btn btn-primary" onclick="fireOneStep()" id="fire-btn">▶ Propagate spikes</button>
+      <button class="btn" onclick="resetNetwork()">↺ Reset</button>
+      <span style="font-size:12px; color:var(--text3)">Timestep: <span id="net-t" style="color:var(--helix); font-family:'JetBrains Mono',monospace; font-weight:600">0</span>/15</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════ SECTION 4: TRAINING ══════════ -->
+<section id="training">
+  <div class="section-title">Section 04</div>
+  <div class="section-heading">Training on PISCES Dataset</div>
+  <div class="section-sub">The model trains for 10 epochs on 9,078 culled proteins with class-weighted cross-entropy loss. Best model is checkpointed based on validation accuracy. Cosine LR schedule with warm-up stabilizes surrogate gradient training.</div>
+
+  <div class="grid2" style="gap:24px; margin-bottom:28px">
+    <div class="chart-wrap">
+      <div style="font-size:14px; font-weight:600; color:#fff; margin-bottom:16px">Training curves — actual run output</div>
+      <svg id="train-svg" width="100%" viewBox="0 0 500 200" style="display:block" role="img" aria-label="Line chart of training loss, training accuracy and validation accuracy over 10 epochs">
+        <defs>
+          <marker id="ta" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="#586388" stroke-width="1.5"/>
+          </marker>
+        </defs>
+        <line x1="44" y1="8" x2="44" y2="170" stroke="#586388" stroke-width="0.5" marker-end="url(#ta)"/>
+        <line x1="40" y1="168" x2="496" y2="168" stroke="#586388" stroke-width="0.5" marker-end="url(#ta)"/>
+        <text x="14" y="90" font-size="9" fill="#586388" transform="rotate(-90,14,90)" text-anchor="middle">Metric</text>
+        <text x="270" y="190" font-size="9" fill="#586388" text-anchor="middle">Epoch →</text>
+        
+        <!-- Y axis labels -->
+        <text x="38" y="16" font-size="9" fill="#586388" text-anchor="end">1.0</text>
+        <text x="38" y="90" font-size="9" fill="#586388" text-anchor="end">0.5</text>
+        <text x="38" y="168" font-size="9" fill="#586388" text-anchor="end">0.0</text>
+        
+        <path id="loss-path" fill="none" stroke="#ff6b8a" stroke-width="2"/>
+        <path id="train-acc-path" fill="none" stroke="#2ee6a8" stroke-width="2"/>
+        <path id="val-acc-path" fill="none" stroke="#b794f6" stroke-width="2" stroke-dasharray="6 3"/>
+        
+        <line x1="350" y1="18" x2="368" y2="18" stroke="#ff6b8a" stroke-width="2"/><text x="372" y="22" font-size="10" fill="#ff6b8a">Train loss</text>
+        <line x1="350" y1="34" x2="368" y2="34" stroke="#2ee6a8" stroke-width="2"/><text x="372" y="38" font-size="10" fill="#2ee6a8">Train acc</text>
+        <line x1="350" y1="50" x2="368" y2="50" stroke="#b794f6" stroke-width="2" stroke-dasharray="6 3"/><text x="372" y="54" font-size="10" fill="#b794f6">Val acc</text>
+        
+        <line id="epoch-marker" x1="44" y1="8" x2="44" y2="168" stroke="rgba(255,157,77,0.4)" stroke-width="0.5" stroke-dasharray="3 3"/>
+      </svg>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="runOneEpoch()" id="epoch-btn">▶ Run epoch</button>
+        <button class="btn" onclick="runAllEpochs()" id="run-all-btn">⏩ Run all 10</button>
+        <button class="btn" onclick="resetTraining()">↺ Reset</button>
+        <span style="font-size:12px; color:var(--text3)">Epoch <span id="epoch-n" style="color:var(--coil); font-family:'JetBrains Mono',monospace; font-weight:600">0</span>/10</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="grid2" style="gap:14px; margin-bottom:14px">
+        <div class="card-sm"><div class="card-label">Best val acc</div><div class="card-val" id="best-val" style="color:var(--helix)">—</div></div>
+        <div class="card-sm"><div class="card-label">Final test acc</div><div class="card-val" id="final-acc" style="color:var(--strand)">63.68%</div></div>
+        <div class="card-sm"><div class="card-label">Train acc</div><div class="card-val" id="cur-tacc" style="color:var(--purple)">—</div></div>
+        <div class="card-sm"><div class="card-label">Current loss</div><div class="card-val" id="cur-loss" style="color:var(--red)">—</div></div>
+      </div>
+      <div class="card">
+        <div style="font-weight:600; color:#fff; margin-bottom:14px; font-size:15px">Training config</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:13px">
+          <div style="color:var(--text3)">Loss</div><div style="color:var(--text); font-weight:500">Class-weighted CE</div>
+          <div style="color:var(--text3)">Optimizer</div><div style="color:var(--text); font-weight:500">Adam (lr=1e-3)</div>
+          <div style="color:var(--text3)">Surrogate grad</div><div style="color:var(--text); font-weight:500">Super (α=100)</div>
+          <div style="color:var(--text3)">Batch size</div><div style="color:var(--text); font-weight:500">64</div>
+          <div style="color:var(--text3)">Stride</div><div style="color:var(--text); font-weight:500">2 residues</div>
+          <div style="color:var(--text3)">τ_mem</div><div style="color:var(--text); font-weight:500">20 ms</div>
+          <div style="color:var(--text3)">τ_syn</div><div style="color:var(--text); font-weight:500">5 ms</div>
+          <div style="color:var(--text3)">Readout</div><div style="color:var(--text); font-weight:500">Sum of spikes</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid3" style="gap:16px">
+    <div class="card-sm">
+      <div class="card-label">Dataset split</div>
+      <div style="margin-top:8px">
+        <div style="font-size:12px; display:flex; justify-content:space-between; color:var(--text2)"><span>Train</span><span style="color:var(--helix); font-weight:600">6,354 proteins</span></div>
+        <div class="progress"><div class="progress-bar bar-helix" style="width:70%"></div></div>
+      </div>
+      <div style="margin-top:10px">
+        <div style="font-size:12px; display:flex; justify-content:space-between; color:var(--text2)"><span>Validation</span><span style="color:var(--strand); font-weight:600">1,361</span></div>
+        <div class="progress"><div class="progress-bar bar-strand" style="width:15%"></div></div>
+      </div>
+      <div style="margin-top:10px">
+        <div style="font-size:12px; display:flex; justify-content:space-between; color:var(--text2)"><span>Test</span><span style="color:var(--coil); font-weight:600">1,363</span></div>
+        <div class="progress"><div class="progress-bar bar-coil" style="width:15%"></div></div>
+      </div>
+    </div>
+    
+    <div class="card-sm">
+      <div class="card-label">Training windows</div>
+      <div style="font-size:28px; font-weight:700; color:var(--strand); font-family:'JetBrains Mono',monospace; margin:8px 0">778,569</div>
+      <div style="font-size:12px; color:var(--text3); line-height:1.6">Each 15-residue window becomes one training sample with stride=2</div>
+    </div>
+    
+    <div class="card-sm">
+      <div class="card-label">Training time</div>
+      <div style="font-size:28px; font-weight:700; color:var(--coil); font-family:'JetBrains Mono',monospace; margin:8px 0">~2 hr</div>
+      <div style="font-size:12px; color:var(--text3); line-height:1.6">Full 10-epoch run on CPU (Intel/AMD, no GPU required)</div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════ SECTION 5: SURROGATE GRADIENTS ══════════ -->
+<section id="gradients">
+  <div class="section-title">Section 05</div>
+  <div class="section-heading">Surrogate Gradients — Training Non-Differentiable Spikes</div>
+  <div class="section-sub">The Heaviside step function (spike = Vₘ &gt; θ) has zero gradient everywhere. We replace it with a smooth sigmoid <em>only during backprop</em> to enable gradient flow through 15 timesteps via BPTT.</div>
+
+  <div class="grid2" style="gap:24px; margin-bottom:28px">
+    <div class="card">
+      <div style="font-weight:600; color:#fff; margin-bottom:6px; font-size:15px">The spiking gradient problem</div>
+      <div style="font-size:13px; color:var(--text3); margin-bottom:16px">Forward pass uses step function. Backward pass uses surrogate.</div>
+      <svg width="100%" viewBox="0 0 380 180" style="display:block" role="img" aria-label="Diagram comparing the forward step function to the smooth surrogate gradient used in backpropagation">
+        <!-- Forward: step function -->
+        <text x="90" y="16" font-size="11" fill="#586388" text-anchor="middle" font-weight="600">Forward pass (step)</text>
+        <line x1="30" y1="130" x2="90" y2="130" stroke="#5b8cff" stroke-width="2.5"/>
+        <line x1="90" y1="130" x2="90" y2="50" stroke="#5b8cff" stroke-width="2.5"/>
+        <line x1="90" y1="50" x2="160" y2="50" stroke="#5b8cff" stroke-width="2.5"/>
+        <line x1="90" y1="16" x2="90" y2="150" stroke="#586388" stroke-width="0.5" stroke-dasharray="3 3"/>
+        <text x="90" y="162" font-size="10" fill="#586388" text-anchor="middle">θ</text>
+        <text x="30" y="46" font-size="10" fill="#5b8cff" font-weight="500">spike = 1</text>
+        <text x="30" y="148" font-size="10" fill="#5b8cff" font-weight="500">spike = 0</text>
+        
+        <!-- Divider -->
+        <line x1="180" y1="12" x2="180" y2="150" stroke="#586388" stroke-width="0.5"/>
+        
+        <!-- Backward: surrogate -->
+        <text x="280" y="16" font-size="11" fill="#586388" text-anchor="middle" font-weight="600">Backward (surrogate)</text>
+        <path d="M210,130 Q250,130 275,85 Q295,50 315,48 Q335,48 350,48" fill="none" stroke="#2ee6a8" stroke-width="2.5"/>
+        <line x1="275" y1="16" x2="275" y2="150" stroke="#586388" stroke-width="0.5" stroke-dasharray="3 3"/>
+        <text x="275" y="162" font-size="10" fill="#586388" text-anchor="middle">θ</text>
+        <text x="250" y="36" font-size="10" fill="#2ee6a8" font-weight="500">∂spike/∂Vₘ ≠ 0</text>
+        <text x="220" y="70" font-size="9" fill="#586388" font-style="italic">sigmoid-shaped</text>
+      </svg>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:600; color:#fff; margin-bottom:6px; font-size:15px">Class-Weighted Cross-Entropy</div>
+      <div style="font-size:13px; color:var(--text3); margin-bottom:16px">Coil (45%), Helix (32%), Strand (23%). Weights inversely proportional to class frequency prevent the SNN from ignoring minority structures.</div>
+      <svg width="100%" viewBox="0 0 380 140" style="display:block" role="img" aria-label="Bar chart of secondary structure class distribution: 45 percent coil, 32 percent helix, 23 percent strand">
+        <!-- Class distribution bars -->
+        <rect x="40" y="30" width="60" height="80" rx="6" fill="rgba(255,157,77,0.2)" stroke="#ff9d4d" stroke-width="1"/>
+        <text x="70" y="75" font-size="16" fill="#ff9d4d" text-anchor="middle" font-weight="700">45%</text>
+        <text x="70" y="125" font-size="11" fill="#ff9d4d" text-anchor="middle" font-weight="500">Coil</text>
+        
+        <rect x="160" y="45" width="60" height="65" rx="6" fill="rgba(46,230,168,0.2)" stroke="#2ee6a8" stroke-width="1"/>
+        <text x="190" y="82" font-size="16" fill="#2ee6a8" text-anchor="middle" font-weight="700">32%</text>
+        <text x="190" y="125" font-size="11" fill="#2ee6a8" text-anchor="middle" font-weight="500">Helix</text>
+        
+        <rect x="280" y="65" width="60" height="45" rx="6" fill="rgba(91,140,255,0.2)" stroke="#5b8cff" stroke-width="1"/>
+        <text x="310" y="90" font-size="16" fill="#5b8cff" text-anchor="middle" font-weight="700">23%</text>
+        <text x="310" y="125" font-size="11" fill="#5b8cff" text-anchor="middle" font-weight="500">Strand</text>
+        
+        <line x1="30" y1="110" x2="350" y2="110" stroke="#586388" stroke-width="0.5"/>
+      </svg>
+      <pre style="margin-top:16px; font-size:11px"><span class="cm"># Class-weighted loss</span>
+counts = bincount(train_labels)
+weights = counts.sum() / (len(counts) * counts)
+criterion = CrossEntropyLoss(weight=weights)</pre>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:600; color:#fff; margin-bottom:14px; font-size:15px">Backpropagation Through Time (BPTT) — 15 timesteps</div>
+    <svg width="100%" viewBox="0 0 700 100" style="display:block" role="img" aria-label="Diagram of forward spike propagation across 15 timesteps and surrogate gradients flowing back through time to the loss">
+      <defs>
+        <marker id="ba" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M2 1L8 5L2 9" fill="none" stroke="#b794f6" stroke-width="1.5"/>
+        </marker>
+        <marker id="fa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M2 1L8 5L2 9" fill="none" stroke="#2ee6a8" stroke-width="1.5"/>
+        </marker>
+      </defs>
+      
+      <rect x="20"  y="30" width="60" height="34" rx="6" fill="rgba(46,230,168,0.08)" stroke="rgba(46,230,168,0.3)"/>
+      <rect x="100" y="30" width="60" height="34" rx="6" fill="rgba(46,230,168,0.08)" stroke="rgba(46,230,168,0.3)"/>
+      <rect x="180" y="30" width="60" height="34" rx="6" fill="rgba(46,230,168,0.08)" stroke="rgba(46,230,168,0.3)"/>
+      <rect x="260" y="30" width="60" height="34" rx="6" fill="rgba(46,230,168,0.08)" stroke="rgba(46,230,168,0.3)"/>
+      <rect x="340" y="30" width="60" height="34" rx="6" fill="rgba(46,230,168,0.08)" stroke="rgba(46,230,168,0.3)"/>
+      <rect x="420" y="30" width="60" height="34" rx="6" fill="rgba(46,230,168,0.08)" stroke="rgba(46,230,168,0.3)"/>
+      <rect x="500" y="30" width="60" height="34" rx="6" fill="rgba(46,230,168,0.08)" stroke="rgba(46,230,168,0.3)"/>
+      <rect x="580" y="30" width="60" height="34" rx="6" fill="rgba(46,230,168,0.08)" stroke="rgba(46,230,168,0.3)"/>
+      <rect x="640" y="30" width="50" height="34" rx="6" fill="rgba(255,107,138,0.12)" stroke="rgba(255,107,138,0.3)"/>
+      
+      <text x="50"  y="52" font-size="10" fill="#2ee6a8" text-anchor="middle" font-weight="600">t=1</text>
+      <text x="130" y="52" font-size="10" fill="#2ee6a8" text-anchor="middle" font-weight="600">t=2</text>
+      <text x="210" y="52" font-size="10" fill="#2ee6a8" text-anchor="middle" font-weight="600">t=3</text>
+      <text x="290" y="52" font-size="10" fill="#2ee6a8" text-anchor="middle" font-weight="600">t=5</text>
+      <text x="370" y="52" font-size="10" fill="#2ee6a8" text-anchor="middle" font-weight="600">t=8</text>
+      <text x="450" y="52" font-size="10" fill="#2ee6a8" text-anchor="middle" font-weight="600">t=11</text>
+      <text x="530" y="52" font-size="10" fill="#2ee6a8" text-anchor="middle" font-weight="600">t=13</text>
+      <text x="610" y="52" font-size="10" fill="#2ee6a8" text-anchor="middle" font-weight="600">t=15</text>
+      <text x="665" y="52" font-size="10" fill="#ff6b8a" text-anchor="middle" font-weight="600">Loss</text>
+      
+      <line x1="80" y1="47" x2="98" y2="47" stroke="#2ee6a8" stroke-width="1" marker-end="url(#fa)"/>
+      <line x1="160" y1="47" x2="178" y2="47" stroke="#2ee6a8" stroke-width="1" marker-end="url(#fa)"/>
+      <line x1="240" y1="47" x2="258" y2="47" stroke="#2ee6a8" stroke-width="1" marker-end="url(#fa)"/>
+      <line x1="320" y1="47" x2="338" y2="47" stroke="#2ee6a8" stroke-width="1" marker-end="url(#fa)"/>
+      <line x1="400" y1="47" x2="418" y2="47" stroke="#2ee6a8" stroke-width="1" marker-end="url(#fa)"/>
+      <line x1="480" y1="47" x2="498" y2="47" stroke="#2ee6a8" stroke-width="1" marker-end="url(#fa)"/>
+      <line x1="560" y1="47" x2="578" y2="47" stroke="#2ee6a8" stroke-width="1" marker-end="url(#fa)"/>
+      <line x1="640" y1="47" x2="658" y2="47" stroke="#2ee6a8" stroke-width="1" marker-end="url(#fa)"/>
+      
+      <text x="340" y="14" font-size="10" fill="#2ee6a8" text-anchor="middle" font-weight="600">→ Forward (residues flow through LIF)</text>
+      
+      <path d="M658 70 Q580 88 500 70 Q420 88 340 70 Q260 88 180 70 Q100 88 80 70" fill="none" stroke="#b794f6" stroke-width="1.2" marker-end="url(#ba)"/>
+      <text x="340" y="95" font-size="10" fill="#b794f6" text-anchor="middle" font-weight="600">← Surrogate gradients flow back through time</text>
+    </svg>
+  </div>
+</section>
+
+<!-- ══════════ SECTION 6: Q3 CLASSIFICATION ══════════ -->
+<section id="q3">
+  <div class="section-title">Section 06</div>
+  <div class="section-heading">Q3 Classification Results</div>
+  <div class="section-sub">Final test performance on 325,787 residues across 1,363 held-out proteins. The SNN successfully learns all three structure classes, with strongest recall on Coils and characteristic difficulty on Strands.</div>
+
+  <div class="grid3" style="gap:18px; margin-bottom:28px">
+    <div class="card" style="border-color:rgba(255,157,77,0.3)">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:16px">
+        <div style="width:40px; height:40px; border-radius:10px; background:var(--coil2); display:flex; align-items:center; justify-content:center; font-size:20px">〰️</div>
+        <div>
+          <div style="font-weight:600; color:var(--coil); font-size:15px">Coil (C)</div>
+          <div style="font-size:12px; color:var(--text3)">Loops, irregular regions</div>
+        </div>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px">
+        <div>
+          <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:0.06em">Precision</div>
+          <div style="font-size:22px; color:var(--coil); font-weight:700; font-family:'JetBrains Mono',monospace">66.9%</div>
+        </div>
+        <div>
+          <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:0.06em">Recall</div>
+          <div style="font-size:22px; color:var(--coil); font-weight:700; font-family:'JetBrains Mono',monospace">70.4%</div>
+        </div>
+      </div>
+      <div style="margin-top:14px; font-size:12px; color:var(--text3)">138,399 test residues · most common class</div>
+    </div>
+
+    <div class="card" style="border-color:rgba(46,230,168,0.3)">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:16px">
+        <div style="width:40px; height:40px; border-radius:10px; background:var(--helix2); display:flex; align-items:center; justify-content:center; font-size:20px">🌀</div>
+        <div>
+          <div style="font-weight:600; color:var(--helix); font-size:15px">α-Helix (H)</div>
+          <div style="font-size:12px; color:var(--text3)">Hydrogen-bonded spirals</div>
+        </div>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px">
+        <div>
+          <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:0.06em">Precision</div>
+          <div style="font-size:22px; color:var(--helix); font-weight:700; font-family:'JetBrains Mono',monospace">62.9%</div>
+        </div>
+        <div>
+          <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:0.06em">Recall</div>
+          <div style="font-size:22px; color:var(--helix); font-weight:700; font-family:'JetBrains Mono',monospace">66.3%</div>
+        </div>
+      </div>
+      <div style="margin-top:14px; font-size:12px; color:var(--text3)">115,428 test residues · strong local patterns</div>
+    </div>
+
+    <div class="card" style="border-color:rgba(91,140,255,0.3)">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:16px">
+        <div style="width:40px; height:40px; border-radius:10px; background:var(--strand2); display:flex; align-items:center; justify-content:center; font-size:20px">⇄</div>
+        <div>
+          <div style="font-weight:600; color:var(--strand); font-size:15px">β-Strand (E)</div>
+          <div style="font-size:12px; color:var(--text3)">Extended pleated sheets</div>
+        </div>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px">
+        <div>
+          <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:0.06em">Precision</div>
+          <div style="font-size:22px; color:var(--strand); font-weight:700; font-family:'JetBrains Mono',monospace">57.1%</div>
+        </div>
+        <div>
+          <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:0.06em">Recall</div>
+          <div style="font-size:22px; color:var(--strand); font-weight:700; font-family:'JetBrains Mono',monospace">46.5%</div>
+        </div>
+      </div>
+      <div style="margin-top:14px; font-size:12px; color:var(--text3)">71,960 test residues · long-range context needed</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:600; color:#fff; margin-bottom:18px; font-size:16px">Confusion Matrix · 325,787 test residues</div>
+    <div style="overflow-x:auto">
+      <table class="cm" style="min-width:500px">
+        <caption style="text-align:left; font-size:11px; color:var(--text3); margin-bottom:8px; caption-side:top">Rows are true class, columns are predicted class</caption>
+        <tr>
+          <th scope="col"></th>
+          <th scope="col" class="cm-col-coil">Pred: Coil</th>
+          <th scope="col" class="cm-col-helix">Pred: Helix</th>
+          <th scope="col" class="cm-col-strand">Pred: Strand</th>
+        </tr>
+        <tr>
+          <th scope="row" class="row-lbl" style="color:var(--coil); font-weight:600">Actual: Coil</th>
+          <td class="cm-diag" style="background:rgba(255,157,77,0.15); color:var(--coil)">97,427</td>
+          <td class="cm-off">24,885</td>
+          <td class="cm-off">16,087</td>
+        </tr>
+        <tr>
+          <th scope="row" class="row-lbl" style="color:var(--helix); font-weight:600">Actual: Helix</th>
+          <td class="cm-off">27,179</td>
+          <td class="cm-diag" style="background:rgba(46,230,168,0.15); color:var(--helix)">76,564</td>
+          <td class="cm-off">11,685</td>
+        </tr>
+        <tr>
+          <th scope="row" class="row-lbl" style="color:var(--strand); font-weight:600">Actual: Strand</th>
+          <td class="cm-off">21,011</td>
+          <td class="cm-off">17,473</td>
+          <td class="cm-diag" style="background:rgba(91,140,255,0.15); color:var(--strand)">33,476</td>
+        </tr>
+      </table>
+    </div>
+    <div class="grid4" style="margin-top:20px">
+      <div class="card-sm"><div class="card-label">Overall accuracy</div><div class="card-val" style="color:var(--helix)">63.7%</div></div>
+      <div class="card-sm"><div class="card-label">Macro F1</div><div class="card-val" style="color:var(--strand)">61.5%</div></div>
+      <div class="card-sm"><div class="card-label">Weighted F1</div><div class="card-val" style="color:var(--purple)">63.4%</div></div>
+      <div class="card-sm"><div class="card-label">Test residues</div><div class="card-val" style="color:var(--coil)">325K</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════ SECTION 7: SLIDING WINDOW PREDICTION ══════════ -->
+<section id="predict">
+  <div class="section-title">Section 07</div>
+  <div class="section-heading">Live Prediction · Sliding Window Visualization</div>
+  <div class="section-sub">Watch the trained SNN classify residues in real-time as the sliding window moves across a protein. Each window position produces Q3 probabilities for the center residue. Probabilities shown here are illustrative — sampled around the true label to demonstrate the pipeline, not live model inference.</div>
+
+  <div class="card" style="margin-bottom:24px">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; flex-wrap:wrap; gap:12px">
+      <div style="font-weight:600; color:#fff; font-size:16px">Protein: 1ABC · Chain A (sample)</div>
+      <button class="btn btn-primary" onclick="toggleAutoSlide()" id="slide-btn">▶ Auto-slide window</button>
+    </div>
+
+    <div class="window-vis" style="padding:40px 20px 30px">
+      <div id="predict-chain" class="aa-chain"></div>
+      <div id="predict-window-frame" class="window-frame" style="left:20px"></div>
+    </div>
+
+    <div class="slider-row" style="margin-top:24px">
+      <label for="predict-slider">Residue position</label>
+      <input type="range" min="0" max="100" value="20" id="predict-slider" aria-label="Sliding window position for live prediction" oninput="updatePredict(this.value)">
+      <div class="val" id="predict-pos">0</div>
+    </div>
+
+    <div class="grid2" style="gap:24px; margin-top:24px; align-items:start">
+      <div>
+        <div style="font-size:12px; color:var(--text3); text-transform:uppercase; letter-spacing:0.08em; font-weight:600; margin-bottom:10px">Q3 Probabilities for center residue</div>
+        
+        <div class="q3-bars">
+          <div class="q3-row">
+            <div class="q3-label">
+              <span class="name" style="color:var(--coil)">〰️ Coil (C)</span>
+              <span class="val" id="prob-coil" style="color:var(--coil)">0.00</span>
+            </div>
+            <div class="progress"><div id="bar-coil" class="progress-bar bar-coil" style="width:33%"></div></div>
+          </div>
+          <div class="q3-row">
+            <div class="q3-label">
+              <span class="name" style="color:var(--helix)">🌀 Helix (H)</span>
+              <span class="val" id="prob-helix" style="color:var(--helix)">0.00</span>
+            </div>
+            <div class="progress"><div id="bar-helix" class="progress-bar bar-helix" style="width:33%"></div></div>
+          </div>
+          <div class="q3-row">
+            <div class="q3-label">
+              <span class="name" style="color:var(--strand)">⇄ Strand (E)</span>
+              <span class="val" id="prob-strand" style="color:var(--strand)">0.00</span>
+            </div>
+            <div class="progress"><div id="bar-strand" class="progress-bar bar-strand" style="width:33%"></div></div>
+          </div>
+        </div>
+
+        <div style="margin-top:24px; padding:18px; background:var(--bg); border-radius:10px; border:1px solid var(--border); text-align:center">
+          <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:0.08em; font-weight:600">Prediction</div>
+          <div id="pred-result" class="pred-result pred-coil">〰️ Coil</div>
+          <div style="font-size:12px; color:var(--text3)" id="pred-note">Center residue: G · P=0.45</div>
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:12px; color:var(--text3); text-transform:uppercase; letter-spacing:0.08em; font-weight:600; margin-bottom:10px">Output spike accumulator (sum over 15 timesteps)</div>
+        <svg id="output-acc-svg" width="100%" viewBox="0 0 360 180" style="display:block; background:var(--bg2); border-radius:10px; border:1px solid var(--border)" role="img" aria-label="Bar chart of accumulated output spikes for coil, helix and strand">
+          <!-- 3 vertical bars for C/H/E -->
+          <g id="output-bars">
+            <rect x="50" y="20" width="60" height="140" rx="6" fill="rgba(255,157,77,0.1)" stroke="rgba(255,157,77,0.3)"/>
+            <rect id="bar-acc-coil" x="50" y="20" width="60" height="140" rx="6" fill="url(#grad-coil)"/>
+            
+            <rect x="150" y="20" width="60" height="140" rx="6" fill="rgba(46,230,168,0.1)" stroke="rgba(46,230,168,0.3)"/>
+            <rect id="bar-acc-helix" x="150" y="20" width="60" height="140" rx="6" fill="url(#grad-helix)"/>
+            
+            <rect x="250" y="20" width="60" height="140" rx="6" fill="rgba(91,140,255,0.1)" stroke="rgba(91,140,255,0.3)"/>
+            <rect id="bar-acc-strand" x="250" y="20" width="60" height="140" rx="6" fill="url(#grad-strand)"/>
+          </g>
+          <defs>
+            <linearGradient id="grad-coil" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ff9d4d" stop-opacity="0"/>
+              <stop offset="100%" stop-color="#ff9d4d" stop-opacity="1"/>
+            </linearGradient>
+            <linearGradient id="grad-helix" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#2ee6a8" stop-opacity="0"/>
+              <stop offset="100%" stop-color="#2ee6a8" stop-opacity="1"/>
+            </linearGradient>
+            <linearGradient id="grad-strand" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#5b8cff" stop-opacity="0"/>
+              <stop offset="100%" stop-color="#5b8cff" stop-opacity="1"/>
+            </linearGradient>
+          </defs>
+          <text x="80" y="178" font-size="12" fill="#ff9d4d" text-anchor="middle" font-weight="600">C</text>
+          <text x="180" y="178" font-size="12" fill="#2ee6a8" text-anchor="middle" font-weight="600">H</text>
+          <text x="280" y="178" font-size="12" fill="#5b8cff" text-anchor="middle" font-weight="600">E</text>
+        </svg>
+        <div style="font-size:12px; color:var(--text3); margin-top:10px; text-align:center">Spike counts from layer 2 → Linear(64→3) → Softmax</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:600; color:#fff; margin-bottom:16px; font-size:16px">Predicted vs True Structure · Full Protein View</div>
+    <div style="margin-bottom:12px; display:flex; gap:20px; flex-wrap:wrap">
+      <span style="font-size:12px; display:flex; align-items:center; gap:6px"><span style="width:12px; height:12px; background:var(--coil); border-radius:3px; display:inline-block"></span>Coil</span>
+      <span style="font-size:12px; display:flex; align-items:center; gap:6px"><span style="width:12px; height:12px; background:var(--helix); border-radius:3px; display:inline-block"></span>Helix</span>
+      <span style="font-size:12px; display:flex; align-items:center; gap:6px"><span style="width:12px; height:12px; background:var(--strand); border-radius:3px; display:inline-block"></span>Strand</span>
+    </div>
+
+    <div style="font-size:12px; color:var(--text3); margin-bottom:6px; text-transform:uppercase; letter-spacing:0.06em; font-weight:600">True structure</div>
+    <div id="true-structure" class="aa-chain" style="margin-bottom:14px"></div>
+    
+    <div style="font-size:12px; color:var(--text3); margin-bottom:6px; text-transform:uppercase; letter-spacing:0.06em; font-weight:600">Predicted structure</div>
+    <div id="pred-structure" class="aa-chain"></div>
+    
+    <div style="margin-top:18px; padding:14px; background:var(--bg); border-radius:8px; border:1px solid var(--border); display:flex; justify-content:space-between; font-size:13px">
+      <span style="color:var(--text3)">Per-residue accuracy on this protein:</span>
+      <span id="seq-accuracy" style="color:var(--helix); font-weight:600; font-family:'JetBrains Mono',monospace">—</span>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div><span class="glow-dot" aria-hidden="true"></span>Protein-SNN · Secondary Structure Prediction with Spiking Neural Networks</div>
+  <div style="font-family: 'JetBrains Mono', monospace">v1.0 · Norse / PyTorch · PISCES dataset</div>
+</footer>
+
+<script>
+/* ═══════════════════════════════════════════════
+   PROTEIN SEQUENCE DATA
+═══════════════════════════════════════════════ */
+// Sample protein sequence + structure (from a known alpha/beta protein)
+const FULL_SEQUENCE = "MAEGEITTFTALTEKFDTIESDVKNKIEAEGKELFKEKAKLGKTVVGVIGGTNLMDSIYHFSEDLIKLTKADIEKVLEGREDIPTEDKFAAMFKRAHGIMNVHVRTMGKIIENHKKVGATNYETPEKQYDANVLRWLIEKANSKELAKGIAQEWVKHIDEDGKFKLGVSIPEILRGNYTHAQIAGETFIIDGGSTTSFEGFVTTKDDKVDKMFQERDPNAKIVKQIGALELINT";
+const FULL_STRUCTURE = "CCCCCCCCCCCCEEEEEEECCCCCCCCCCCCCCCCCCCCCCCCCCHHHHHHHHHCCCCCCCCCCCCCCCCCCCEEEEEECCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCEEEECCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCHHHHHHHHHCCCCCCCEEEEECCCCCCCCEEECCCCCCCCCCHHHHCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCEEECCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCEEECCCCCCC";
+
+const aaColors = {
+  'A': '#4db8ff', 'C': '#ffcc00', 'D': '#ff5577', 'E': '#ff5577',
+  'F': '#4db8ff', 'G': '#88aacc', 'H': '#cc66ff', 'I': '#4db8ff',
+  'K': '#ff7755', 'L': '#4db8ff', 'M': '#4db8ff', 'N': '#cc88ff',
+  'P': '#ffaa44', 'Q': '#cc88ff', 'R': '#ff7755', 'S': '#66cc99',
+  'T': '#66cc99', 'V': '#4db8ff', 'W': '#4db8ff', 'Y': '#cc66ff',
+  'X': '#666',    '-': '#444'
+};
+
+const structColors = {
+  'H': 'var(--helix)',
+  'E': 'var(--strand)',
+  'C': 'var(--coil)'
+};
+
+const structBg = {
+  'H': 'var(--helix2)',
+  'E': 'var(--strand2)',
+  'C': 'var(--coil2)'
+};
+
+/* ═══════════════════════════════════════════════
+   HEADER DOUBLE HELIX
+═══════════════════════════════════════════════ */
+(function drawDoubleHelix() {
+  const g = document.getElementById('helix-paths');
+  let path1 = 'M ';
+  let path2 = 'M ';
+  for (let i = 0; i < 12; i++) {
+    const x = i * 35;
+    const y1 = 120 + Math.sin(i * 0.8) * 60;
+    const y2 = 120 - Math.sin(i * 0.8) * 60;
+    path1 += `${x},${y1} `;
+    path2 += `${x},${y2} `;
+    
+    if (i > 0) {
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', x - 15); line.setAttribute('y1', 120 + Math.sin((i-0.5)*0.8)*60);
+      line.setAttribute('x2', x - 15); line.setAttribute('y2', 120 - Math.sin((i-0.5)*0.8)*60);
+      line.setAttribute('stroke', 'rgba(46,230,168,0.3)');
+      line.setAttribute('stroke-width', '1.5');
+      g.appendChild(line);
+    }
+  }
+  
+  const p1 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p1.setAttribute('d', path1);
+  p1.setAttribute('fill', 'none');
+  p1.setAttribute('stroke', '#2ee6a8');
+  p1.setAttribute('stroke-width', '3');
+  g.appendChild(p1);
+  
+  const p2 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p2.setAttribute('d', path2);
+  p2.setAttribute('fill', 'none');
+  p2.setAttribute('stroke', '#5b8cff');
+  p2.setAttribute('stroke-width', '3');
+  g.appendChild(p2);
+})();
+
+/* ═══════════════════════════════════════════════
+   PIPELINE HIGHLIGHT
+═══════════════════════════════════════════════ */
+const pipeInfoMap = {
+  data:   "PISCES-culled dataset: 9,078 protein chains filtered to <25% sequence identity, <2.5Å resolution, <0.25 R-factor. This prevents the SNN from memorizing duplicate proteins and provides a rigorous test of generalization.",
+  window: "Sliding window of 15 residues centered on the target residue. Edge residues beyond protein boundaries are padded with '-'. This window becomes the temporal axis of the SNN: each residue position = one timestep.",
+  encode: "Per-residue encoding: 22-dimensional one-hot amino acid vector (ACDEFGHIKLMNPQRSTVWY + X) + 1 scaled Kyte-Doolittle hydrophobicity value. Total 23 features per timestep.",
+  lif1:   "First LIFRecurrent layer (Norse). Input shape: [15 timesteps, batch, 23 features]. 128 LIF neurons with τ_mem=20ms, τ_syn=5ms, threshold=0.5. Surrogate gradients enable backpropagation through spikes.",
+  lif2:   "Second LIFRecurrent layer: 64 neurons integrate spike trains from layer 1. Captures higher-order temporal patterns corresponding to local structure motifs (helix turns, strand extensions).",
+  output: "Readout: sum of spikes over 15 timesteps from layer 2 → Linear(64→3) → Softmax. Outputs probabilities P(Coil), P(Helix), P(Strand) for the center residue of the window."
+};
+function highlightPipe(el, key) {
+  document.querySelectorAll('.pipe-node').forEach(n => n.classList.remove('active-node'));
+  el.classList.add('active-node');
+  document.getElementById('pipe-info-text').innerHTML = '<span class="glow-dot" aria-hidden="true"></span><span style="color:#fff; font-weight:500;">' + pipeInfoMap[key] + '</span>';
+}
+
+/* ═══════════════════════════════════════════════
+   AMINO ACID CHAIN BUILDERS
+═══════════════════════════════════════════════ */
+function buildAABead(aa, active=false) {
+  const bead = document.createElement('div');
+  bead.className = 'aa-bead' + (active ? ' active' : '');
+  bead.style.background = aaColors[aa] || '#666';
+  bead.style.color = '#000';
+  bead.style.boxShadow = active ? `0 0 12px ${aaColors[aa]}` : 'none';
+  bead.textContent = aa;
+  bead.title = aa === '-' ? 'padding' : `amino acid ${aa}`;
+  return bead;
+}
+
+function buildStructureBead(aa, ss, active=false) {
+  const bead = document.createElement('div');
+  bead.className = 'aa-bead' + (active ? ' active' : '');
+  bead.style.background = structBg[ss];
+  bead.style.color = structColors[ss];
+  bead.style.border = `1.5px solid ${structColors[ss]}`;
+  bead.style.boxShadow = active ? `0 0 12px ${structColors[ss]}` : 'none';
+  bead.textContent = aa;
+  const names = { H: 'helix', E: 'strand', C: 'coil' };
+  bead.title = `${aa} · ${names[ss]}`;
+  return bead;
+}
+
+/* ═══════════════════════════════════════════════
+   SECTION 2: WINDOW ENCODING
+═══════════════════════════════════════════════ */
+function buildEncodingChains() {
+  const chainEl = document.getElementById('aa-chain-full');
+  const windowEl = document.getElementById('window-content');
+  chainEl.innerHTML = '';
+  
+  const displayLen = 40;
+  for (let i = 0; i < displayLen; i++) {
+    const aa = i < FULL_SEQUENCE.length ? FULL_SEQUENCE[i] : '-';
+    chainEl.appendChild(buildAABead(aa));
+  }
+  
+  // Build one-hot grid (22 dims)
+  const onehot = document.getElementById('onehot-grid');
+  onehot.innerHTML = '';
+  for (let i = 0; i < 22; i++) {
+    const cell = document.createElement('div');
+    cell.style.height = '8px';
+    cell.style.background = i === 3 ? 'var(--helix)' : 'rgba(139,180,255,0.1)';
+    cell.style.borderRadius = '2px';
+    onehot.appendChild(cell);
+  }
+  
+  // Build hydrophobicity bar
+  const hydroBar = document.getElementById('hydro-bar');
+  hydroBar.innerHTML = '';
+  const hydroValues = [-4.5, -3.5, -2, -0.8, 0, 1.8, 2.5, 3.8, 4.5];
+  hydroValues.forEach((v, i) => {
+    const bar = document.createElement('div');
+    bar.className = 'hydro-bar';
+    const hue = (v + 4.5) / 9 * 240;
+    bar.style.background = `hsl(${240 - hue}, 60%, ${40 + (v+4.5)*3}%)`;
+    bar.textContent = v.toFixed(1);
+    hydroBar.appendChild(bar);
+  });
+  
+  moveWindow(30);
+}
+
+function moveWindow(v) {
+  const pct = v / 100;
+  const maxPos = Math.max(0, FULL_SEQUENCE.length - 15);
+  const pos = Math.floor(pct * maxPos);
+  document.getElementById('window-pos').textContent = pos;
+  
+  // Move frame
+  const frame = document.getElementById('window-frame');
+  const beadWidth = 36; // 32px + 4px gap
+  frame.style.left = (20 + pos * beadWidth) + 'px';
+  
+  // Build window content
+  const windowEl = document.getElementById('window-content');
+  windowEl.innerHTML = '';
+  for (let i = 0; i < 15; i++) {
+    const idx = pos + i;
+    const aa = idx < FULL_SEQUENCE.length ? FULL_SEQUENCE[idx] : '-';
+    windowEl.appendChild(buildAABead(aa));
+  }
+  
+  // Update one-hot highlight for center residue
+  const centerIdx = pos + 7;
+  const aa = centerIdx < FULL_SEQUENCE.length ? FULL_SEQUENCE[centerIdx] : '-';
+  const aas = 'ACDEFGHIKLMNPQRSTVWYX-';
+  const aaIdx = aas.indexOf(aa);
+  const onehot = document.getElementById('onehot-grid');
+  Array.from(onehot.children).forEach((cell, i) => {
+    cell.style.background = i === aaIdx ? 'var(--helix)' : 'rgba(139,180,255,0.1)';
+  });
+}
+
+/* ═══════════════════════════════════════════════
+   SECTION 3: LIF NEURON
+═══════════════════════════════════════════════ */
+let vm = 0, vmHistory = [];
+const THRESH = 0.5;
+function updateLIFSvg() {
+  const W=340, xOff=36, yOff=140;
+  if (!vmHistory.length) {
+    document.getElementById('vm-path').setAttribute('d','');
+    document.getElementById('spike-marks').innerHTML='';
+    return;
+  }
+  let d='';
+  vmHistory.forEach((v,i) => {
+    const x = xOff + i*((W-xOff-10)/80);
+    const y = yOff - v*(yOff-20)/1.2;
+    d += (i===0?'M':'L') + x.toFixed(1)+' '+y.toFixed(1);
+  });
+  document.getElementById('vm-path').setAttribute('d',d);
+}
+
+function injectCurrent() {
+  const input = 0.12 + Math.random()*0.3;
+  vm += input;
+  vm *= 0.88; // leak
+  let fired = false;
+  if (vm >= THRESH) { vm = 0; fired = true; }
+  vmHistory.push(vm);
+  if (vmHistory.length > 80) vmHistory.shift();
+  document.getElementById('vm-val').textContent = vm.toFixed(2);
+  updateLIFSvg();
+  if (fired) {
+    const sm = document.getElementById('spike-marks');
+    const idx = vmHistory.length-1;
+    const x = 36 + idx*(304/80);
+    const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+    line.setAttribute('x1',x); line.setAttribute('x2',x);
+    line.setAttribute('y1','140'); line.setAttribute('y2','20');
+    line.setAttribute('stroke','#2ee6a8'); line.setAttribute('stroke-width','2');
+    line.setAttribute('opacity','1');
+    sm.appendChild(line);
+    setTimeout(()=>{ line.setAttribute('opacity','0.3'); }, 800);
+  }
+}
+
+function resetLIF() { 
+  vm=0; vmHistory=[]; 
+  document.getElementById('vm-val').textContent='0.00'; 
+  updateLIFSvg(); 
+  document.getElementById('spike-marks').innerHTML=''; 
+}
+
+/* ═══════════════════════════════════════════════
+   SPIKE RASTER PLOT
+═══════════════════════════════════════════════ */
+function regenerateRaster() {
+  const canvas = document.getElementById('spike-raster');
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.offsetWidth || 500;
+  const H = 160;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  
+  const T = 15, nNeurons = 30;
+  const neuronH = 140 / nNeurons;
+  let spikeCount = 0;
+  
+  for (let n = 0; n < nNeurons; n++) {
+    const y = 10 + n * neuronH;
+    ctx.strokeStyle = 'rgba(139,180,255,0.1)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, y + neuronH/2);
+    ctx.lineTo(W, y + neuronH/2);
+    ctx.stroke();
+    
+    const firingRate = 0.15 + Math.random() * 0.35;
+    for (let t = 0; t < T; t++) {
+      if (Math.random() < firingRate) {
+        const x = (t / T) * W;
+        ctx.strokeStyle = `hsl(${150 + Math.random()*60}, 80%, 60%)`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, y + 2);
+        ctx.lineTo(x, y + neuronH - 2);
+        ctx.stroke();
+        spikeCount++;
+      }
+    }
+  }
+  
+  document.getElementById('spike-count').textContent = spikeCount;
+}
+
+/* ═══════════════════════════════════════════════
+   NETWORK ARCHITECTURE
+═══════════════════════════════════════════════ */
+const NET_LAYERS = [8, 12, 10, 3];
+const NET_LX = [70, 270, 480, 700];
+const NET_COLS = ['#5b8cff', '#2ee6a8', '#b794f6', '#ff9d4d'];
+let netT = 0;
+
+(function initNetwork() {
+  const gS = document.getElementById('net-syns');
+  const gN = document.getElementById('net-neurons');
+  gS.innerHTML = ''; gN.innerHTML = '';
+  const VSPACE = 220;
+  
+  NET_LAYERS.forEach((n, li) => {
+    if (li === NET_LAYERS.length-1) return;
+    const n2 = NET_LAYERS[li+1];
+    const sp1 = VSPACE / (n+1), sp2 = VSPACE / (n2+1);
+    for (let a = 0; a < n; a++) {
+      for (let b = 0; b < n2; b++) {
+        if (Math.random() > 0.4) continue;
+        const y1 = 20 + sp1*(a+1), y2 = 20 + sp2*(b+1);
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', NET_LX[li]); line.setAttribute('y1', y1.toFixed(1));
+        line.setAttribute('x2', NET_LX[li+1]); line.setAttribute('y2', y2.toFixed(1));
+        line.setAttribute('stroke', 'rgba(139,180,255,0.08)');
+        line.setAttribute('stroke-width', '0.6');
+        gS.appendChild(line);
+      }
+    }
+  });
+  
+  NET_LAYERS.forEach((n, li) => {
+    const sp = VSPACE / (n+1);
+    for (let ni = 0; ni < n; ni++) {
+      const y = 20 + sp*(ni+1);
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('cx', NET_LX[li]); c.setAttribute('cy', y.toFixed(1));
+      c.setAttribute('r', li === 3 ? 10 : 7);
+      c.setAttribute('fill', NET_COLS[li]);
+      c.setAttribute('opacity', '0.25');
+      c.setAttribute('id', `nn_${li}_${ni}`);
+      gN.appendChild(c);
+    }
+  });
+})();
+
+function fireOneStep() {
+  if (netT >= 15) return;
+  netT++;
+  document.getElementById('net-t').textContent = netT;
+  
+  NET_LAYERS.forEach((n, li) => {
+    for (let ni = 0; ni < n; ni++) {
+      const fires = Math.random() < (li === 0 ? 0.55 : 0.4);
+      const el = document.getElementById(`nn_${li}_${ni}`);
+      if (!el) continue;
+      if (fires) {
+        el.setAttribute('opacity', '1');
+        el.setAttribute('r', li === 3 ? 14 : 10);
+        setTimeout(() => {
+          el.setAttribute('opacity', '0.25');
+          el.setAttribute('r', li === 3 ? 10 : 7);
+        }, 350);
+      }
+    }
+  });
+
+  const fireBtn = document.getElementById('fire-btn');
+  if (netT >= 15) {
+    fireBtn.disabled = true;
+    fireBtn.textContent = '✓ Sequence complete';
+  }
+}
+
+function resetNetwork() {
+  netT = 0;
+  document.getElementById('net-t').textContent = '0';
+  const fireBtn = document.getElementById('fire-btn');
+  fireBtn.disabled = false;
+  fireBtn.textContent = '▶ Propagate spikes';
+  NET_LAYERS.forEach((n, li) => {
+    for (let ni = 0; ni < n; ni++) {
+      const el = document.getElementById(`nn_${li}_${ni}`);
+      if (el) {
+        el.setAttribute('opacity', '0.25');
+        el.setAttribute('r', li === 3 ? 10 : 7);
+      }
+    }
+  });
+}
+
+/* ═══════════════════════════════════════════════
+   TRAINING CURVES (real data from training)
+═══════════════════════════════════════════════ */
+let epoch = 0, bestV = 0, trainTimer = null;
+const EPOCHS = 10;
+
+// Real training data from the user's run
+const TRAIN_DATA = [
+  {e:1, loss:0.9197, tacc:0.5658, vacc:0.5996},
+  {e:2, loss:0.8781, tacc:0.5962, vacc:0.5955},
+  {e:3, loss:0.8632, tacc:0.6062, vacc:0.6068},
+  {e:4, loss:0.8553, tacc:0.6112, vacc:0.6028},
+  {e:5, loss:0.8498, tacc:0.6149, vacc:0.6216},
+  {e:6, loss:0.8457, tacc:0.6176, vacc:0.6294},
+  {e:7, loss:0.8434, tacc:0.6187, vacc:0.6242},
+  {e:8, loss:0.8416, tacc:0.6199, vacc:0.6290},
+  {e:9, loss:0.8403, tacc:0.6203, vacc:0.6373},
+  {e:10, loss:0.8385, tacc:0.6216, vacc:0.6278}
+];
+
+function lossAt(e) { return TRAIN_DATA[e-1]?.loss || 0.88; }
+function taccAt(e) { return (TRAIN_DATA[e-1]?.tacc || 0.56) * 100; }
+function vaccAt(e) { return (TRAIN_DATA[e-1]?.vacc || 0.60) * 100; }
+
+function drawTrainCurves() {
+  const W = 452, H = 160, xO = 44, yO = 8;
+  let ld='', td='', vd='';
+  for (let e = 0; e <= epoch; e++) {
+    const x = xO + e * (W/EPOCHS);
+    const loss = e > 0 ? lossAt(e) : 1.0;
+    const tacc = e > 0 ? taccAt(e)/100 : 0.35;
+    const vacc = e > 0 ? vaccAt(e)/100 : 0.35;
+    const lossY = yO + (H-yO) * (loss/1.0);
+    const taccY = yO + (H-yO) * (1-tacc);
+    const vaccY = yO + (H-yO) * (1-vacc);
+    ld += (e===0?'M':'L') + x.toFixed(1) + ' ' + Math.min(H, lossY).toFixed(1);
+    td += (e===0?'M':'L') + x.toFixed(1) + ' ' + Math.max(yO, taccY).toFixed(1);
+    vd += (e===0?'M':'L') + x.toFixed(1) + ' ' + Math.max(yO, vaccY).toFixed(1);
+  }
+  document.getElementById('loss-path').setAttribute('d', ld || '');
+  document.getElementById('train-acc-path').setAttribute('d', td || '');
+  document.getElementById('val-acc-path').setAttribute('d', vd || '');
+  const ex = xO + epoch * (W/EPOCHS);
+  document.getElementById('epoch-marker').setAttribute('x1', ex.toFixed(1));
+  document.getElementById('epoch-marker').setAttribute('x2', ex.toFixed(1));
+}
+
+function runOneEpoch() {
+  if (epoch >= EPOCHS) {
+    document.getElementById('epoch-btn').textContent = '✓ Complete';
+    document.getElementById('epoch-btn').disabled = true;
+    return;
+  }
+  epoch++;
+  const v = vaccAt(epoch);
+  if (v > bestV) bestV = v;
+  document.getElementById('epoch-n').textContent = epoch;
+  document.getElementById('best-val').textContent = bestV.toFixed(1) + '%';
+  document.getElementById('cur-loss').textContent = lossAt(epoch).toFixed(4);
+  document.getElementById('cur-tacc').textContent = taccAt(epoch).toFixed(1) + '%';
+  drawTrainCurves();
+  if (epoch >= EPOCHS) {
+    document.getElementById('epoch-btn').textContent = '✓ Complete';
+    document.getElementById('epoch-btn').disabled = true;
+    document.getElementById('run-all-btn').disabled = true;
+  }
+}
+
+function runAllEpochs() {
+  if (epoch >= EPOCHS) return;
+  if (trainTimer) {
+    clearInterval(trainTimer);
+    trainTimer = null;
+    document.getElementById('run-all-btn').textContent = '⏩ Run all 10';
+    return;
+  }
+  document.getElementById('run-all-btn').textContent = '⏹ Stop';
+  trainTimer = setInterval(() => {
+    if (epoch >= EPOCHS) {
+      clearInterval(trainTimer);
+      trainTimer = null;
+      document.getElementById('run-all-btn').textContent = '⏩ Run all 10';
+      return;
+    }
+    runOneEpoch();
+  }, 180);
+}
+
+function resetTraining() {
+  epoch = 0; bestV = 0;
+  if (trainTimer) { clearInterval(trainTimer); trainTimer = null; }
+  document.getElementById('epoch-n').textContent = '0';
+  document.getElementById('best-val').textContent = '—';
+  document.getElementById('cur-loss').textContent = '—';
+  document.getElementById('cur-tacc').textContent = '—';
+  document.getElementById('epoch-btn').textContent = '▶ Run epoch';
+  document.getElementById('epoch-btn').disabled = false;
+  document.getElementById('run-all-btn').textContent = '⏩ Run all 10';
+  document.getElementById('run-all-btn').disabled = false;
+  drawTrainCurves();
+}
+
+/* ═══════════════════════════════════════════════
+   SECTION 7: LIVE PREDICTION
+═══════════════════════════════════════════════ */
+function buildPredictChain() {
+  const chainEl = document.getElementById('predict-chain');
+  chainEl.innerHTML = '';
+  for (let i = 0; i < 40; i++) {
+    const aa = i < FULL_SEQUENCE.length ? FULL_SEQUENCE[i] : '-';
+    chainEl.appendChild(buildAABead(aa));
+  }
+  
+  // Build true/pred structures
+  const trueEl = document.getElementById('true-structure');
+  const predEl = document.getElementById('pred-structure');
+  trueEl.innerHTML = '';
+  predEl.innerHTML = '';
+  let correct = 0;
+  const predSS = [];
+  for (let i = 0; i < 40; i++) {
+    const ss = i < FULL_STRUCTURE.length ? FULL_STRUCTURE[i] : 'C';
+    // Simulate prediction (70% correct), sampled once and reused for accuracy calc
+    const pred = Math.random() < 0.7 ? ss : ['C','H','E'][Math.floor(Math.random()*3)];
+    predSS.push(pred);
+    if (pred === ss) correct++;
+  }
+  for (let i = 0; i < 40; i++) {
+    const aa = i < FULL_SEQUENCE.length ? FULL_SEQUENCE[i] : '-';
+    const ss = i < FULL_STRUCTURE.length ? FULL_STRUCTURE[i] : 'C';
+    trueEl.appendChild(buildStructureBead(aa, ss));
+    predEl.appendChild(buildStructureBead(aa, predSS[i]));
+  }
+  document.getElementById('seq-accuracy').textContent = ((correct/40)*100).toFixed(1) + '%';
+  
+  updatePredict(20);
+}
+
+function updatePredict(v) {
+  const pct = v / 100;
+  const maxPos = Math.max(0, FULL_SEQUENCE.length - 15);
+  const pos = Math.floor(pct * maxPos);
+  document.getElementById('predict-pos').textContent = pos;
+  
+  // Move frame
+  const frame = document.getElementById('predict-window-frame');
+  const beadWidth = 36;
+  frame.style.left = (20 + pos * beadWidth) + 'px';
+  
+  // Compute simulated probabilities
+  const centerIdx = pos + 7;
+  const trueSS = centerIdx < FULL_STRUCTURE.length ? FULL_STRUCTURE[centerIdx] : 'C';
+  
+  // Simulate SNN output: high prob for true class with some noise
+  const baseProb = 0.55 + Math.random() * 0.25;
+  const noise = 0.15;
+  let probs = { C: noise, H: noise, E: noise };
+  probs[trueSS] = baseProb;
+  
+  // Normalize
+  const sum = probs.C + probs.H + probs.E;
+  probs.C /= sum; probs.H /= sum; probs.E /= sum;
+  
+  // Update UI
+  document.getElementById('prob-coil').textContent = probs.C.toFixed(2);
+  document.getElementById('prob-helix').textContent = probs.H.toFixed(2);
+  document.getElementById('prob-strand').textContent = probs.E.toFixed(2);
+  document.getElementById('bar-coil').style.width = (probs.C * 100) + '%';
+  document.getElementById('bar-helix').style.width = (probs.H * 100) + '%';
+  document.getElementById('bar-strand').style.width = (probs.E * 100) + '%';
+  
+  // Find max
+  const maxClass = Object.keys(probs).reduce((a,b) => probs[a] > probs[b] ? a : b);
+  const maxProb = probs[maxClass];
+  
+  const icons = { C: '〰️ Coil', H: '🌀 Helix', E: '⇄ Strand' };
+  const classes = { C: 'pred-coil', H: 'pred-helix', E: 'pred-strand' };
+  const res = document.getElementById('pred-result');
+  res.textContent = icons[maxClass];
+  res.className = 'pred-result ' + classes[maxClass];
+  
+  const aa = centerIdx < FULL_SEQUENCE.length ? FULL_SEQUENCE[centerIdx] : '-';
+  document.getElementById('pred-note').textContent = `Center residue: ${aa} · P=${maxProb.toFixed(2)}`;
+  
+  // Update accumulator bars (sum of spikes)
+  const maxBarH = 140;
+  const coilH = (probs.C / Math.max(probs.C, probs.H, probs.E)) * maxBarH * (0.6 + Math.random()*0.3);
+  const helixH = (probs.H / Math.max(probs.C, probs.H, probs.E)) * maxBarH * (0.6 + Math.random()*0.3);
+  const strandH = (probs.E / Math.max(probs.C, probs.H, probs.E)) * maxBarH * (0.6 + Math.random()*0.3);
+  
+  document.getElementById('bar-acc-coil').setAttribute('y', 20 + (maxBarH - coilH));
+  document.getElementById('bar-acc-coil').setAttribute('height', coilH);
+  document.getElementById('bar-acc-helix').setAttribute('y', 20 + (maxBarH - helixH));
+  document.getElementById('bar-acc-helix').setAttribute('height', helixH);
+  document.getElementById('bar-acc-strand').setAttribute('y', 20 + (maxBarH - strandH));
+  document.getElementById('bar-acc-strand').setAttribute('height', strandH);
+}
+
+let autoSlideTimer = null;
+function toggleAutoSlide() {
+  if (autoSlideTimer) {
+    clearInterval(autoSlideTimer);
+    autoSlideTimer = null;
+    document.getElementById('slide-btn').textContent = '▶ Auto-slide window';
+    return;
+  }
+  document.getElementById('slide-btn').textContent = '⏹ Stop';
+  let val = 0;
+  autoSlideTimer = setInterval(() => {
+    val = (val + 1) % 101;
+    document.getElementById('predict-slider').value = val;
+    updatePredict(val);
+  }, 120);
+}
+
+/* ═══════════════════════════════════════════════
+   NAV ACTIVE SCROLL
+═══════════════════════════════════════════════ */
+const sections = ['pipeline', 'encoding', 'network', 'training', 'gradients', 'q3', 'predict'];
+window.addEventListener('scroll', () => {
+  const scrollY = window.scrollY + 140;
+  sections.forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el.offsetTop <= scrollY && el.offsetTop + el.offsetHeight > scrollY) {
+      document.querySelectorAll('nav a').forEach(a => {
+        a.classList.toggle('active', a.getAttribute('href') === '#' + id);
+      });
+    }
+  });
+});
+
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    regenerateRaster();
+    moveWindow(document.getElementById('window-slider').value);
+    updatePredict(document.getElementById('predict-slider').value);
+  }, 150);
+});
+
+/* ═══════════════════════════════════════════════
+   INIT
+═══════════════════════════════════════════════ */
+window.addEventListener('load', () => {
+  buildEncodingChains();
+  regenerateRaster();
+  buildPredictChain();
+  drawTrainCurves();
+});
+</script>
+</body>
+</html>
